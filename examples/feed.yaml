@@ -1,0 +1,16 @@
+title: My Podcast
+subtitle: Short subtitle
+author: Author Name
+description: What the show is about.
+image: /images/artwork.jpg
+language: en-us
+category: Technology
+format: audio/mpeg
+link: https://user.github.io/repo/
+item:
+  - title: EP01-First episode
+    description: What this episode covers.
+    published: Thu, 12 Jan 2023 18:00:00 GMT
+    file: /audio/EP01.mp3
+    duration: 00:00:36
+    length: 576324
