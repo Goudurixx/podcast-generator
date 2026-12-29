@@ -1,25 +1,14 @@
 # podcast-generator
 
-A GitHub Action that turns a YAML file into a podcast RSS feed (`podcast.xml`) and commits it back to the repository.
+[![CI](https://github.com/Goudurixx/podcast-generator/actions/workflows/ci.yml/badge.svg)](https://github.com/Goudurixx/podcast-generator/actions/workflows/ci.yml)
 
-> Course exercise. Built to learn how podcast feeds and GitHub Actions fit together. It is not a production tool.
+A GitHub Action that turns a YAML file into a podcast RSS feed. Describe your show in `feed.yaml`, push, and the Action commits an up-to-date `podcast.xml` to your repository.
 
-## What it does
+> Started as a course exercise in 2024, to learn how podcast feeds and GitHub Actions fit together. It is not a production tool.
 
-1. Reads `feed.yaml` (podcast metadata and a list of episodes) from the repository root.
-2. Writes an RSS 2.0 file with the iTunes namespace to `podcast.xml`.
-3. If the feed changed, commits `podcast.xml` as `🤖 : Update Feed` and pushes it to the branch the workflow runs on.
+## Quick start
 
-Audio files and artwork stay in the repo. Every enclosure and image URL is built as `link` + `file` (or `image`) from `feed.yaml`, so the feed works once the repository is served over HTTP, for example with GitHub Pages.
-
-## How the Action works
-
-- `action.yml` declares a Docker action (`runs: using: docker`) with two inputs, `name` and `email`, which default to the workflow actor.
-- `Dockerfile` builds a small image (Python 3.13, PyYAML, git) and copies in `feed.py` and `entrypoint.sh`.
-- `entrypoint.sh` sets the git identity, runs `feed.py` in the mounted workspace, then commits and pushes `podcast.xml` only. On tags and pull requests it generates the feed without pushing.
-- `feed.py` parses the YAML with PyYAML and builds the XML with `xml.etree.ElementTree`.
-
-## Feed format
+**1. Add `feed.yaml`** to the root of the repository that holds your audio files:
 
 ```yaml
 title: My Podcast
@@ -30,7 +19,7 @@ image: /images/artwork.jpg
 language: en-us
 category: Technology
 format: audio/mpeg
-link: https://<user>.github.io/<repo>/
+link: https://user.github.io/repo/
 item:
   - title: EP01-First episode
     description: What this episode covers.
@@ -40,43 +29,79 @@ item:
     length: 576324
 ```
 
-- `length` is the file size in bytes. `576324` and `576,324` both work.
-- `duration` is `HH:MM:SS`, or a number of seconds.
-- `published` is an RFC 822 date as above, or an ISO date such as `2023-01-12`.
-- `subtitle` and `format` are optional. `format` is the MIME type of the audio files and defaults to `audio/mpeg`.
-
-If a required key is missing, the script says which one and in which episode. A complete example is in [`examples/feed.yaml`](examples/feed.yaml).
-
-## Usage
-
-Add a workflow to the repository that holds `feed.yaml`:
+**2. Add a workflow**, for example `.github/workflows/podcast.yml`:
 
 ```yaml
-name: Generate Podcast Feeds
-on: [push]
+name: Generate podcast feed
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write   # lets the Action push podcast.xml
 jobs:
-  build:
+  feed:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
-      - name: Checkout Repo
-        uses: actions/checkout@v7
-      - name: Run Feed Generator
-        uses: Goudurixx/podcast-generator@main
+      - uses: actions/checkout@v7
+      - uses: Goudurixx/podcast-generator@main
 ```
 
-The `contents: write` permission lets the workflow push the feed. Serve the repo with GitHub Pages to publish the feed.
+**3. Serve the repository over HTTP**, for example with GitHub Pages. With the `link` above, the feed is at `https://user.github.io/repo/podcast.xml`.
 
-To run the script locally without the Action:
+## `feed.yaml` reference
+
+### Show
+
+| Key | Required | Notes |
+| --- | --- | --- |
+| `title` | yes | |
+| `author` | yes | Also used as the author of every episode |
+| `description` | yes | |
+| `link` | yes | Base URL of the site. Image and audio paths are added to it |
+| `image` | yes | Path to the artwork |
+| `language` | yes | For example `en-us` or `fr` |
+| `category` | yes | A single iTunes category |
+| `item` | yes | The list of episodes |
+| `subtitle` | no | |
+| `format` | no | MIME type of the audio files, `audio/mpeg` by default |
+
+### Episode
+
+| Key | Required | Notes |
+| --- | --- | --- |
+| `title` | yes | |
+| `description` | yes | |
+| `published` | yes | `Thu, 12 Jan 2023 18:00:00 GMT`, or an ISO date such as `2023-01-12` (UTC) |
+| `file` | yes | Path to the audio file. The resulting URL is also the episode's unique ID, so renaming a file makes it a new episode |
+| `duration` | yes | `HH:MM:SS`, or a number of seconds |
+| `length` | yes | File size in bytes. `576324` and `576,324` both work |
+
+If a required key is missing, the run fails with a message such as `error: episode 2: missing file`.
+
+## Action inputs
+
+Both are optional and set the identity used for the feed commit.
+
+| Input | Default |
+| --- | --- |
+| `name` | The user who triggered the workflow |
+| `email` | `<that user>@localhost` |
+
+## How it works
+
+1. `action.yml` runs the Action in a Docker image (Python 3.13, PyYAML, git).
+2. `feed.py` reads `feed.yaml` and writes `podcast.xml`, an RSS 2.0 file with the iTunes tags.
+3. `entrypoint.sh` commits `podcast.xml`, and only that file, to the branch the workflow runs on. If the feed has not changed, there is no commit. On tags and pull requests, the feed is generated but not pushed.
+
+## Run it locally
 
 ```bash
 pip install -r requirements.txt
-python3 feed.py   # reads feed.yaml, writes podcast.xml in the current directory
+python3 feed.py                              # feed.yaml -> podcast.xml
 python3 feed.py examples/feed.yaml out.xml   # or choose both paths
 ```
 
-To run the tests:
+Run the tests:
 
 ```bash
 pip install pytest
@@ -87,6 +112,7 @@ python3 -m pytest
 
 - One category and one audio format per feed.
 - Dates written as text are copied as they are, without checking the format.
+- `duration` and `length` come from `feed.yaml`. They are not read from the audio files.
 
 ## Credits
 
