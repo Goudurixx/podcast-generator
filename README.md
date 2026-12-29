@@ -8,15 +8,15 @@ A GitHub Action that turns a YAML file into a podcast RSS feed (`podcast.xml`) a
 
 1. Reads `feed.yaml` (podcast metadata and a list of episodes) from the repository root.
 2. Writes an RSS 2.0 file with the iTunes namespace to `podcast.xml`.
-3. Commits the result as `🤖 : Udpate Feed` and pushes it to `main`.
+3. If the feed changed, commits `podcast.xml` as `🤖 : Update Feed` and pushes it to the branch the workflow runs on.
 
 Audio files and artwork stay in the repo. Every enclosure and image URL is built as `link` + `file` (or `image`) from `feed.yaml`, so the feed works once the repository is served over HTTP, for example with GitHub Pages.
 
 ## How the Action works
 
 - `action.yml` declares a Docker action (`runs: using: docker`) with two inputs, `name` and `email`, which default to the workflow actor.
-- `Dockerfile` builds a small image (Ubuntu, Python, PyYAML, git) and copies in `feed.py` and `entrypoint.sh`.
-- `entrypoint.sh` sets the git identity, runs `feed.py` in the mounted workspace, then runs `git add -A`, commits and pushes.
+- `Dockerfile` builds a small image (Python 3.13, PyYAML, git) and copies in `feed.py` and `entrypoint.sh`.
+- `entrypoint.sh` sets the git identity, runs `feed.py` in the mounted workspace, then commits and pushes `podcast.xml` only. On tags and pull requests it generates the feed without pushing.
 - `feed.py` parses the YAML with PyYAML and builds the XML with `xml.etree.ElementTree`.
 
 ## Feed format
@@ -40,7 +40,12 @@ item:
     length: 576324
 ```
 
-`length` is meant to be the file size in bytes. See the limitations below.
+- `length` is the file size in bytes. `576324` and `576,324` both work.
+- `duration` is `HH:MM:SS`, or a number of seconds.
+- `published` is an RFC 822 date as above, or an ISO date such as `2023-01-12`.
+- `subtitle` and `format` are optional. `format` is the MIME type of the audio files and defaults to `audio/mpeg`.
+
+If a required key is missing, the script says which one and in which episode. A complete example is in [`examples/feed.yaml`](examples/feed.yaml).
 
 ## Usage
 
@@ -52,30 +57,36 @@ on: [push]
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout Repo
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
       - name: Run Feed Generator
         uses: Goudurixx/podcast-generator@main
 ```
 
-The default `GITHUB_TOKEN` must be allowed to push (repository Settings > Actions > General > Workflow permissions). Serve the repo with GitHub Pages to publish the feed.
+The `contents: write` permission lets the workflow push the feed. Serve the repo with GitHub Pages to publish the feed.
 
 To run the script locally without the Action:
 
 ```bash
-pip install pyyaml
+pip install -r requirements.txt
 python3 feed.py   # reads feed.yaml, writes podcast.xml in the current directory
+python3 feed.py examples/feed.yaml out.xml   # or choose both paths
+```
+
+To run the tests:
+
+```bash
+pip install pytest
+python3 -m pytest
 ```
 
 ## Limitations
 
-- The push target is hard-coded to `main` in `entrypoint.sh`.
-- The Dockerfile uses `ubuntu:latest` and installs `python3.10` without pinning. I have not verified that the image builds on a current Ubuntu.
-- `length` is copied as written. A value such as `576,324` (with a comma) is not a valid byte count for RSS. Use plain integers.
-- There is no input validation: a missing key in `feed.yaml` fails with a Python traceback.
-- The bot's commit triggers the `on: [push]` workflow again. The second run should find nothing to change, but I have not checked that.
-- No tests.
+- One category and one audio format per feed.
+- Dates written as text are copied as they are, without checking the format.
 
 ## Credits
 
